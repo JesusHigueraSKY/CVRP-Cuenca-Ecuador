@@ -1,0 +1,78 @@
+model Reto
+uses "mmxprs"
+
+! Declaraciones iniciales
+
+declarations
+	n: integer  	! Nodos (67)
+	r: integer      ! Nodo deposito (47, pero con índice 1)
+	nk: integer     ! Numero de camiones (3)
+end-declarations
+
+initializations from "Reto.txt"
+	n r nk
+end-initializations
+
+! Declaramos conjuntos y parámetros
+declarations
+	N = 1..n        ! Conjunto de todos los nodos
+	C = 1..n-1      ! Conjunto nodos de recolección
+	K = 1..nk       ! Conjunto de camiones
+
+	d: array(N, N) of real     ! Matriz de distancias d(i,j)
+	q: array(N) of real        ! Demanda de residuos en cada nodo i
+	Q: real                    ! Capacidad maxima por camión
+
+	!Variables de decisión
+	x: array(K,N, N) of mpvar  ! x(i,j,k) = 1 si el camión k va del nodo i al nodo j
+	u: array(K, N) of mpvar    ! u(i,k) = orden de visita del nodo i en la ruta del camión k (variable auxiliar para la eliminación de subtours MTZ)
+	y: array(K) of mpvar	   !Camión que recoge la basura del nodo depósito		
+end-declarations
+
+initializations from "Reto.txt"
+	d q Q
+end-initializations
+
+! Formulación del problema
+Z:= sum(k in K, i in N, j in N | i <> j) d(i,j) * x(k,i,j)
+
+! Restricciones
+forall(i in N | i <> r) sum(k in K, j in N | j <> i) x(k,i,j) = 1       		!Cada nodo debe ser visitado exactamente una vez
+forall(h in N, k in K | h <> r)
+	sum(i in N | i <> h) x(k,i,h) = sum(j in N | j <> h) x(k,h,j)	    		! Conservacion de flujo
+forall(k in K) sum(j in N | j <> r) x(k,r,j) = 1                        		! Cada camión sale exactamente una vez del depósito
+forall(k in K) sum(i in N | i <> r) x(k,i,r) = 1								! Cada camión regresa al deposito
+forall(k in K)
+    sum(i in N, j in N | i <> j and i <> r) q(i) * x(k,i,j) + q(r)*y(k) <= Q   ! Restricción de capacidad de los camiones
+sum(k in K) y(k) = 1															!Basura nodo depósito
+! Naturaleza de las variables
+forall(i in N, j in N, k in K | i <> j) x(k,i,j) is_binary
+forall(i in N, k in K | i <> r) u(k,i) is_integer
+forall(k in K) y(k) is_binary
+! Eliminacion de subtours MTZ
+forall(k in K, i in 2..n, j in 2..n | i<>j) do
+	u(k,i) - u(k,j) + n*x(k,i,j) <= n-1
+	u(k,i) >= 2
+	u(k,j) <= n
+end-do
+minimize(Z)
+
+! Impresión de resultados
+writeln("Distancia mínima total recorrida: ", getobjval, " km")
+writeln("")
+
+! Imprimimos las rutas de cada camión
+forall(k in K) do
+	writeln("Ruta del camión ", k)
+	forall(i in N, j in N | i <> j and getsol(x(k,i,j)) > 0) do
+		writeln("Nodo ", i, " a nodo ", j, "  --> x(", k, ",", i, ",", j,") = ", getsol(x(k,i,j)))
+	end-do
+	writeln("")
+end-do
+forall(k in K | getsol(y(k)) > 0.5) do
+    writeln("Camión ", k,
+            " recoge la basura del depósito")
+end-do
+end-model
+
+
